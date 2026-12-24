@@ -2,6 +2,8 @@
 
 Find the index that makes a slow PostgreSQL query faster.
 
+**[Try it live](https://query-fixer-two.vercel.app/)**: press **Find an index** to run the built-in example.
+
 Paste a schema and a slow query. Query Fixer draws the query's plan, suggests indexes, creates each one on
 generated data and measures the query with and without it. If no index helps, it says so.
 
@@ -60,10 +62,11 @@ The first run of the browser tests needs `npx playwright install chromium`.
 
 ## Put it online
 
-`npm run build` writes the site to `dist`. Any static host works. [public/_headers](public/_headers) turns on
-the security policy and a more precise clock, on hosts that read that file, such as Netlify and Cloudflare
-Pages. On other hosts, set the same headers yourself. Without them the page still works, but nothing enforces
-the privacy promise and very short times are shown as "under 0.1 ms".
+`npm run build` writes the site to `dist`, and any static host can serve it. The security policy and a more
+precise clock need extra HTTP headers. They are set in [vercel.json](vercel.json) for Vercel and in
+[public/_headers](public/_headers) for Netlify and Cloudflare Pages. On other hosts, set the same headers
+yourself. Without them the page still works, but nothing enforces the privacy promise and very short times
+are shown as "under 0.1 ms".
 
 ## Where things are
 
