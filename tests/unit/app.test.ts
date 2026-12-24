@@ -53,6 +53,8 @@ describe("numbers", () => {
   it("gives a lower limit when the faster time is too short to measure", () => {
     expect(times(15, 0.75, 0.1)).toBe("20×");
     expect(times(15, 0, 0.1)).toBe("over 150×");
+    // One step of the clock could be anything up to two.
+    expect(times(122, 0.1, 0.1)).toBe("over 610×");
   });
 
   it("prints sizes and shares", () => {

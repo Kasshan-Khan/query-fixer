@@ -111,7 +111,8 @@ smaller index saves at least 95% as much, the smaller one is recommended: every 
 down inserts, and nobody notices the last fraction of a millisecond.
 
 **The clock has limits.** Browsers round their clocks on purpose. The step size is measured, no time is shown
-more precisely than that, and anything shorter is "under 0.1 ms".
+more precisely than that, and anything shorter is "under 0.1 ms". When the faster time is only a few steps
+long, the speedup is given as a minimum, such as "over 600×".
 
 **Pages read** is the steadiest number. It counts the 8 kB blocks the query touched, which depends on the plan
 and the data but not on the computer. Times change from one run to the next.

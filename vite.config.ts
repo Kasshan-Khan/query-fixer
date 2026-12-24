@@ -9,7 +9,9 @@ const { "Content-Security-Policy": _, ...forDevelopment } = headers;
 
 export default defineConfig({
   plugins: [react()],
-  build: { target: "es2022" },
+  // Not the default "assets": browsers may still hold copies of those from before the security headers,
+  // and a worker without the headers is refused.
+  build: { target: "es2022", assetsDir: "static" },
   worker: { format: "es" },
   // Pre-bundling breaks the paths PGlite uses to find its .wasm files.
   optimizeDeps: { exclude: ["@electric-sql/pglite"] },

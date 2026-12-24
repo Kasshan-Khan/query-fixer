@@ -11,10 +11,11 @@ export function time(ms: number, clockStepMs: number): string {
   return `${ms.toFixed(Math.min(clock, digits))} ms`;
 }
 
-/** "18×", or "over 200×" when the faster time is too short to measure. */
+/** "18×", or a minimum such as "over 600×" when the faster time is only a few steps of the clock. */
 export function times(before: number, after: number, clockStepMs: number): string {
-  const ratio = before / Math.max(after, clockStepMs || 0.001);
-  return `${after < clockStepMs ? "over " : ""}${ratio >= 10 ? count(ratio) : ratio.toFixed(1)}×`;
+  const rough = after < clockStepMs * 5;
+  const ratio = before / (rough ? after + clockStepMs : after || 0.001);
+  return `${rough ? "over " : ""}${ratio >= 10 ? count(ratio) : ratio.toFixed(1)}×`;
 }
 
 export function bytes(n: number): string {
