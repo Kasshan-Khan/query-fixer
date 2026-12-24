@@ -7,7 +7,7 @@ export function DataSummary({ tables }: { tables: TableSummary[] }) {
       <h2 id="data">Generated data</h2>
       <p className="soft">
         An index only helps when it skips enough rows, so the result depends on how many rows each condition matches.
-        If your real data is very different, so is the best index.
+        If these shares are far from those in your own data, another index may be better.
       </p>
       <div className="scroll">
         <table>

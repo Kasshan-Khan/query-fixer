@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { readable } from "../engine/conditions";
 import { allNodes, estimateError, type Plan, type PlanNode } from "../engine/plan";
-import type { Outcome } from "./experiment";
+import type { Outcome } from "../engine/run";
 import { count, time } from "./format";
 
 interface Props {
@@ -23,7 +23,7 @@ export function PlanSection({ plan, resultRows, outcomes, clockStepMs }: Props) 
         <h2 id="plan">Query plan</h2>
         {tried.length > 0 && (
           <label>
-            Show{" "}
+            Show
             <select value={chosen} onChange={(event) => setChosen(event.target.value)}>
               <option value="">the plan without a new index</option>
               {tried.map(({ suggestion: { name } }) => <option key={name} value={name}>with {name}</option>)}

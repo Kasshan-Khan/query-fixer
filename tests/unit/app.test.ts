@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { best, IDLE, reduce, type Outcome } from "../../src/app/experiment";
+import { IDLE, reduce } from "../../src/app/experiment";
 import { bytes, percent, time, times } from "../../src/app/format";
-import type { Trial } from "../../src/engine/run";
+import { chooseBest } from "../../src/engine/choose";
+import type { Outcome, Trial } from "../../src/engine/run";
 
 const outcome = (name: string, before: number, after: number, change: Partial<Trial> = {}): Outcome => ({
-  suggestion: { name, table: "t", columns: [], sql: "", reasons: [], expression: false },
+  suggestion: { name, table: "t", alias: "t", columns: [], sql: "", reasons: [], expression: false },
   trial: {
     used: true, results: "identical", bytes: 1, buildMs: 1, plan: {} as never,
     comparison: {
@@ -15,13 +16,24 @@ const outcome = (name: string, before: number, after: number, change: Partial<Tr
   },
 });
 
-describe("best", () => {
+describe("chooseBest", () => {
   it("picks the largest improvement over its own baseline", () => {
-    expect(best([outcome("a", 10, 5), outcome("b", 30, 6), outcome("c", 10, 10)])?.suggestion.name).toBe("b");
+    expect(chooseBest([outcome("a", 10, 5), outcome("b", 30, 6), outcome("c", 10, 10)])?.suggestion.name).toBe("b");
+  });
+
+  it("does not trade a small index for a much larger one to save a fraction of a millisecond", () => {
+    const covering = outcome("covering", 19.7, 1.23, { bytes: 10_600_000 });
+    expect(chooseBest([covering, outcome("partial", 19.7, 1.7, { bytes: 408_000 })])?.suggestion.name).toBe("partial");
+  });
+
+  it("prefers the smaller of two that are about as fast", () => {
+    const fast = outcome("fast", 10, 1, { bytes: 9000 });
+    expect(chooseBest([fast, outcome("small", 10, 1.1, { bytes: 500 })])?.suggestion.name).toBe("small");
+    expect(chooseBest([fast, outcome("small", 10, 1.5, { bytes: 500 })])?.suggestion.name).toBe("fast");
   });
 
   it("never picks an index that changed the results or was not used", () => {
-    expect(best([outcome("a", 10, 1, { results: "different" }), outcome("b", 10, 1, { used: false })])).toBeUndefined();
+    expect(chooseBest([outcome("a", 10, 1, { results: "different" }), outcome("b", 10, 1, { used: false })])).toBeUndefined();
   });
 });
 

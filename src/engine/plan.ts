@@ -22,6 +22,9 @@ export interface PlanNode {
   removedRows?: number;
   conditions: { label: string; text: string }[];
   sortKey?: string[];
+  groupKey?: string[];
+  /** The columns this step passes on. Steps that read a table often list all of its columns. */
+  output: string[];
   /** A LIMIT above took what it needed, so fewer rows than expected is not a wrong estimate. */
   stoppedEarly: boolean;
   children: PlanNode[];
@@ -76,6 +79,8 @@ export function readPlan(json: unknown): Plan {
       removedRows: removed === undefined ? undefined : Math.round(Number(removed) * loops),
       conditions: CONDITIONS.filter((label) => node[label] !== undefined).map((label) => ({ label, text: text(label)! })),
       sortKey: node["Sort Key"] as string[] | undefined,
+      groupKey: node["Group Key"] as string[] | undefined,
+      output: (node.Output as string[] | undefined) ?? [],
       stoppedEarly,
       children,
     };

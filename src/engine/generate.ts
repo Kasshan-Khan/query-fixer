@@ -1,6 +1,6 @@
 import type { Column, ForeignKey, Table } from "./catalog";
 import { between, scatter, seeded, seedFrom, unevenIndex, type Random } from "./random";
-import { valueMaker, type Hint, type ValueMaker } from "./values";
+import { canGenerate, PLANTED_OF_MANY, valueMaker, type Hint, type ValueMaker } from "./values";
 
 /** NULL is null; everything else is the text PostgreSQL would print. */
 export type Row = (string | null)[];
@@ -33,8 +33,6 @@ const UNUSED_ROWS = 1000;
 const NULL_SHARE = 0.1;
 /** Columns like deleted_at are empty in most rows. */
 const RARELY_SET = /delet|archiv|cancel|remov|banned|block|refund|expire/;
-/** Share of rows that point at the parent named in the query, for example `customer_id = 42`. */
-const PLANTED_PARENT_SHARE = 0.002;
 const ATTEMPTS = 20;
 
 /** Parents first, so that a foreign key always has rows to point at. */
@@ -92,7 +90,9 @@ export function* generate(tables: Table[], options: GenerateOptions): Generator<
 function generateTable(
   table: Table, count: number, parents: Map<string, GeneratedTable>, options: GenerateOptions,
 ): GeneratedTable {
-  const columns = table.columns.filter((column) => !column.generated);
+  // A column with a type we cannot make up is left to its default, or empty, if that is allowed.
+  const columns = table.columns.filter((column) =>
+    !column.generated && (canGenerate(column) || (column.notNull && !column.hasDefault)));
   const position = new Map(columns.map((column, i) => [column.name, i]));
   const uniques = table.indexes.flatMap((index) => (index.unique && index.columns ? [index.columns] : []));
   const isUnique = (names: string[]) => uniques.some((unique) => unique.every((name) => names.includes(name)));
@@ -178,7 +178,7 @@ function parentPicker(
   const wanted = key.columns.length === 1 ? options.hints.get(`${table.sql}.${key.columns[0]}`)?.equal ?? [] : [];
   const planted = wanted.length > 0 ? parent.rows.filter((row) => wanted.includes(row[at[0]!]!)) : [];
   return (_row, random) => {
-    if (planted.length > 0 && random() < PLANTED_PARENT_SHARE) return at.map((i) => planted[between(random, 0, planted.length - 1)]![i]!);
+    if (planted.length > 0 && random() < PLANTED_OF_MANY) return at.map((i) => planted[between(random, 0, planted.length - 1)]![i]!);
     return keyOf(scatter(unevenIndex(random, size), size));
   };
 }

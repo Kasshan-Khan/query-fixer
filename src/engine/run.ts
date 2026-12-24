@@ -2,9 +2,10 @@ import type { PGlite } from "@electric-sql/pglite";
 import { readCatalog, type Table } from "./catalog";
 import { readable } from "./conditions";
 import { generate, toCopyText, type GeneratedTable } from "./generate";
+import { chooseBest } from "./choose";
 import { clockStep, compare, DETAILED, explain, FAIR, onSide, type Comparison } from "./measure";
 import { indexesUsed, type Plan } from "./plan";
-import { suggestIndexes, type Suggestion } from "./suggest";
+import { suggestIndexes, variationsOf, type Suggestion } from "./suggest";
 import { hintsFrom, readUses, type TableUse } from "./uses";
 
 export interface Input {
@@ -33,6 +34,14 @@ export interface Trial {
   plan: Plan;
 }
 
+/** What happened to one suggested index so far. */
+export interface Outcome {
+  suggestion: Suggestion;
+  trial?: Trial;
+  refused?: string;
+  inserts?: InsertCost;
+}
+
 export interface InsertCost {
   rows: number;
   comparison: Comparison;
@@ -42,6 +51,7 @@ export type Event =
   | { type: "stage"; text: string }
   | { type: "data"; tables: TableSummary[]; clockStepMs: number }
   | { type: "plan"; plan: Plan; resultRows: number }
+  /** Sent a second time with variations of the best index. */
   | { type: "suggestions"; suggestions: Suggestion[] }
   | { type: "trial"; name: string; trial: Trial }
   | { type: "refused"; name: string; message: string }
@@ -63,7 +73,7 @@ const INSERT_ROUNDS = 15;
 const LAST_DATE = Date.UTC(2026, 0, 1);
 
 export async function run(db: PGlite, input: Input, emit: (event: Event) => void): Promise<void> {
-  const query = input.query.trim().replace(/;+$/, "");
+  const query = withoutEnding(input.query);
   const attempt = async <T>(part: InputError["part"], work: () => Promise<T>): Promise<T> => {
     try {
       return await work();
@@ -104,28 +114,48 @@ export async function run(db: PGlite, input: Input, emit: (event: Event) => void
   });
   emit({ type: "plan", plan, resultRows });
 
-  const suggestions = suggestIndexes(readUses(plan.root, tables));
-  emit({ type: "suggestions", suggestions });
-
-  const built: Suggestion[] = [];
-  for (const suggestion of suggestions) {
-    emit({ type: "stage", text: `Trying ${suggestion.name}` });
-    // Also tells the page that a slow query is still making progress.
-    const onRound = (round: number) => emit({ type: "stage", text: `Trying ${suggestion.name}, round ${round} of ${rounds}` });
-    try {
-      emit({ type: "trial", name: suggestion.name, trial: await tryIndex(db, suggestion, query, rounds, onRound) });
-      built.push(suggestion);
-    } catch (error) {
-      emit({ type: "refused", name: suggestion.name, message: (error as Error).message });
+  const outcomes: Outcome[] = [];
+  const tryAll = async (suggestions: Suggestion[]) => {
+    emit({ type: "suggestions", suggestions });
+    for (const suggestion of suggestions) {
+      const { name } = suggestion;
+      emit({ type: "stage", text: `Creating ${name}` });
+      const started = performance.now();
+      try {
+        await db.exec(suggestion.sql);
+      } catch (error) {
+        emit({ type: "refused", name, message: (error as Error).message });
+        continue;
+      }
+      const buildMs = performance.now() - started;
+      // Also tells the page that a slow query is still making progress.
+      const onRound = (round: number) => emit({ type: "stage", text: `Trying ${name}, round ${round} of ${rounds}` });
+      const trial = await attempt("query", () => tryIndex(db, suggestion, buildMs, query, rounds, onRound));
+      emit({ type: "trial", name, trial });
+      outcomes.push({ suggestion, trial });
     }
+  };
+
+  const uses = readUses(plan.root, tables);
+  await tryAll(suggestIndexes(uses, tables));
+  const winner = chooseBest(outcomes)?.suggestion;
+  const use = uses.find(({ alias }) => alias === winner?.alias);
+  if (winner && use) {
+    await tryAll(variationsOf(winner, use, await fewValues(db, use.table), tables, outcomes.map(({ suggestion }) => suggestion)));
   }
+
   // Last, because inserting leaves gaps in the table that would change the timings above.
-  for (const suggestion of built) {
+  for (const { suggestion } of outcomes) {
     emit({ type: "stage", text: `Measuring inserts with ${suggestion.name}` });
     const cost = await insertCost(db, suggestion, generated.get(suggestion.table)!);
     if (cost) emit({ type: "inserts", name: suggestion.name, cost });
   }
   emit({ type: "done" });
+}
+
+/** Removes the last semicolon and a comment after it, because the query is also used inside other statements. */
+export function withoutEnding(query: string): string {
+  return query.trim().replace(/;[\s;]*(--[^\n']*)?$/, "");
 }
 
 /** pg_dump adds owners, permissions and psql commands, which mean nothing in a new database. */
@@ -186,16 +216,20 @@ export function roundsFor(ms: number): number {
   return Math.min(15, Math.max(5, rounds | 1));
 }
 
+/** Columns with at most 20 different values, such as a status. */
+async function fewValues(db: PGlite, table: Table): Promise<string[]> {
+  const { rows } = await db.query<{ name: string }>(
+    "SELECT attname::text AS name FROM pg_stats WHERE schemaname = $1 AND tablename = $2 AND n_distinct BETWEEN 1 AND 20",
+    [table.schema, table.name]);
+  return rows.map(({ name }) => name);
+}
+
 async function tryIndex(
-  db: PGlite, suggestion: Suggestion, query: string, rounds: number, onRound: (round: number) => void,
+  db: PGlite, suggestion: Suggestion, buildMs: number, query: string, rounds: number, onRound: (round: number) => void,
 ): Promise<Trial> {
-  const started = performance.now();
-  await db.exec(suggestion.sql);
-  const buildMs = performance.now() - started;
   if (suggestion.expression) await db.exec(`ANALYZE ${suggestion.table}`);
   try {
-    const { rows } = await db.query<{ bytes: number }>(`SELECT pg_relation_size(indexrelid)::int AS bytes
-      FROM pg_index WHERE indexrelid = (SELECT oid FROM pg_class WHERE relname = $1)`, [suggestion.name]);
+    const { rows } = await db.query<{ bytes: number }>(`SELECT pg_relation_size($1::text::regclass)::int AS bytes`, [qualified(suggestion)]);
     const comparison = await compare(rounds, (side) =>
       onSide(db, side, qualified(suggestion), async () => {
         // The first run after a change also reloads PostgreSQL's notes about the table.

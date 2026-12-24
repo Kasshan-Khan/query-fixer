@@ -23,8 +23,9 @@ export type ValueMaker = (row: number, random: Random) => string;
 const DAY = 86_400_000;
 const YEARS = 2 * 365 * DAY;
 
-/** Share of rows that get a value from the query when the column's own values do not include it. */
-export const PLANTED_SHARE = 0.03;
+/** Share of rows that get a value from the query, for a column with a few values (a status) or many (a name). */
+const PLANTED_OF_FEW = 0.03;
+export const PLANTED_OF_MANY = 0.002;
 
 const LISTS: [RegExp, string[]][] = [
   [/status|state$/, ["completed", "active", "pending", "processing", "cancelled", "failed", "archived"]],
@@ -58,10 +59,21 @@ export function valueMaker(column: Column, context: ValueContext): ValueMaker {
     const first = Math.floor(context.rows / 2);
     return (row, random) => planted[row - first] ?? make(row, random);
   }
-  const own = new Set(column.allowed ?? listFor(column));
+  const list = column.allowed ?? listFor(column);
+  const own = new Set(list);
   const missing = planted.filter((value) => !own.has(value));
   if (missing.length === 0 || column.allowed || column.type === "bool") return make;
-  return (row, random) => (random() < PLANTED_SHARE ? pick(random, missing) : make(row, random));
+  const share = list ? PLANTED_OF_FEW : PLANTED_OF_MANY;
+  return (row, random) => (random() < share ? pick(random, missing) : make(row, random));
+}
+
+export function canGenerate(column: Column): boolean {
+  try {
+    plainMaker(column, { unique: false, rows: 1, end: 0 });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function listFor(column: Column): string[] | undefined {
@@ -88,6 +100,7 @@ function plainMaker(column: Column, context: ValueContext): ValueMaker {
     case "interval": return (_row, random) => `${unevenIndex(random, 10_000)} minutes`;
     case "uuid": return (_row, random) => uuid(random);
     case "json": case "jsonb": return (_row, random) => JSON.stringify({ source: pick(random, WORDS), count: unevenIndex(random, 100) });
+    case "tsvector": return (_row, random) => words(random, 8);
     case "inet": case "cidr": return (_row, random) => `10.${between(random, 0, 255)}.${between(random, 0, 255)}.${between(random, 1, 254)}`;
     case "bytea": return (_row, random) => `\\x${uuid(random).replaceAll("-", "")}`;
   }

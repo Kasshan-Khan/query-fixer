@@ -1,6 +1,5 @@
 import type { Comparison } from "../engine/measure";
-import type { Trial } from "../engine/run";
-import type { Outcome } from "./experiment";
+import type { Outcome, Trial } from "../engine/run";
 import { bytes, count, percent, time, times } from "./format";
 
 export function IndexCard({ outcome, longest, clockStepMs }: { outcome: Outcome; longest: number; clockStepMs: number }) {
@@ -8,7 +7,7 @@ export function IndexCard({ outcome, longest, clockStepMs }: { outcome: Outcome;
   return (
     <article className="card" aria-label={suggestion.name}>
       <header>
-        <h3><code>{suggestion.table} ({suggestion.columns.join(", ")})</code></h3>
+        <h3><code>{suggestion.sql.replace(/^CREATE INDEX \S+ ON |;$/g, "")}</code></h3>
         {trial && <Tag trial={trial} clockStepMs={clockStepMs} />}
         {refused && <span className="tag bad">Refused</span>}
         {!trial && !refused && <span className="tag">Waiting</span>}
@@ -45,7 +44,7 @@ export function IndexCard({ outcome, longest, clockStepMs }: { outcome: Outcome;
 
 const RESULTS: Record<Trial["results"], string> = {
   identical: "identical",
-  reordered: "same rows, but tied rows changed places",
+  reordered: "same rows, in another order that the query also allows",
   different: "different rows: the query allows more than one answer, for example a LIMIT with ties",
 };
 

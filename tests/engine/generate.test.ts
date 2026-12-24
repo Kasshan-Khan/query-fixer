@@ -95,7 +95,8 @@ describe("generate", () => {
     const hints = new Map([['"Order Items".status', { equal: ["on hold"], range: [] }], ['"Order Items".at', { equal: [], range: ["2019-05-01 00:00:00+00"] }]]);
     const items = find(make({ hints, rows: 100_000 }), '"Order Items"');
     const share = values(items, "status").filter((status) => status === "on hold").length / items.rows.length;
-    expect(share).toBeCloseTo(0.03, 1);
+    expect(share).toBeGreaterThan(0.02);
+    expect(share).toBeLessThan(0.04);
     const times = values(items, "at");
     expect(times.some((time) => time < "2019-05-01")).toBe(true);
     expect(times.some((time) => time > "2019-05-01")).toBe(true);

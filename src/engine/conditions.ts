@@ -111,6 +111,23 @@ export function parseOperand(text: string): Operand {
   return operand(tokenize(text), text);
 }
 
+/** Every column mentioned anywhere in the text. */
+export function columnsIn(text: string): { alias?: string; column: string }[] {
+  return tokenize(text).filter((token) => token.kind === "column").map((token) => splitName(token.text));
+}
+
+/** Removes the table prefix from every column, as needed inside CREATE INDEX. */
+export function withoutAlias(text: string): string {
+  let result = "";
+  let at = 0;
+  for (const token of tokenize(text)) {
+    if (token.kind !== "column") continue;
+    result += text.slice(at, token.start) + quoteName(splitName(token.text).column);
+    at = token.end;
+  }
+  return result + text.slice(at);
+}
+
 /** The condition without type casts and outer brackets, for people to read. */
 export function readable(text: string): string {
   const tokens = unwrap(tokenize(text));
@@ -181,8 +198,7 @@ function operand(tokens: Token[], source: string): Operand {
   }
   if (columns.size > 1 || tokens.some((token) => token.kind === "keyword")) return UNKNOWN;
   const name = splitName([...columns][0]!);
-  let text = source.slice(first.start, tokens.at(-1)!.end);
-  if (name.alias !== undefined) text = text.replaceAll([...columns][0]!, quoteName(name.column));
+  const text = withoutAlias(source.slice(first.start, tokens.at(-1)!.end));
   return { kind: "expression", ...name, text: cast ? `(${text})::${cast}` : text };
 }
 

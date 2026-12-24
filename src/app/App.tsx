@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { EXAMPLE } from "../engine/example";
+import { Fragment, useState } from "react";
+import { EXAMPLES } from "../engine/example";
 import { DataSummary } from "./DataSummary";
 import { useExperiment } from "./experiment";
 import { IndexCard } from "./IndexCard";
@@ -7,13 +7,14 @@ import { PlanSection } from "./PlanSection";
 import { Verdict } from "./Verdict";
 
 const ROWS = [20_000, 200_000, 500_000];
+const SEED = 42;
 
 export function App() {
-  const [input, setInput] = useState(EXAMPLE);
+  const [input, setInput] = useState({ schema: EXAMPLES[0].schema, query: EXAMPLES[0].query, rows: 200_000, seed: SEED });
   const { state, start, stop } = useExperiment();
   const running = state.status === "running";
   const { problem, outcomes } = state;
-  const changed = input.schema !== EXAMPLE.schema || input.query !== EXAMPLE.query;
+  const example = EXAMPLES.findIndex(({ schema, query }) => schema === input.schema && query === input.query);
 
   const editor = (part: "schema" | "query", label: string) => (
     <label className="editor">
@@ -45,14 +46,25 @@ export function App() {
               ? <button key="stop" type="button" onClick={stop}>Stop</button>
               : <button key="start" className="primary">Find an index</button>}
             <label>
-              Rows in the largest table{" "}
+              Rows in the largest table
               <select value={input.rows} disabled={running} onChange={(event) => setInput({ ...input, rows: Number(event.target.value) })}>
                 {ROWS.map((rows) => <option key={rows} value={rows}>{rows.toLocaleString("en")}</option>)}
               </select>
             </label>
-            {changed && !running && (
-              <button type="button" onClick={() => setInput({ ...EXAMPLE, rows: input.rows })}>Back to the example</button>
-            )}
+            <label>
+              Example
+              <select
+                value={example}
+                disabled={running}
+                onChange={(event) => {
+                  const { schema, query } = EXAMPLES[Number(event.target.value)]!;
+                  setInput({ ...input, schema, query });
+                }}
+              >
+                {example < 0 && <option value={-1}>your own</option>}
+                {EXAMPLES.map(({ name }, i) => <option key={name} value={i}>{name}</option>)}
+              </select>
+            </label>
             <small>PostgreSQL runs inside this page. What you paste is not sent anywhere.</small>
           </div>
         </form>
@@ -68,7 +80,7 @@ export function App() {
         )}
 
         {state.status === "done" && outcomes && <Verdict outcomes={outcomes} clockStepMs={state.clockStepMs} />}
-        {state.plan && <PlanSection key={outcomes?.length} plan={state.plan} resultRows={state.resultRows} outcomes={outcomes ?? []} clockStepMs={state.clockStepMs} />}
+        {state.plan && <PlanSection plan={state.plan} resultRows={state.resultRows} outcomes={outcomes ?? []} clockStepMs={state.clockStepMs} />}
         {outcomes && outcomes.length > 0 && (
           <section aria-labelledby="indexes">
             <h2 id="indexes">Indexes tried</h2>
@@ -77,8 +89,13 @@ export function App() {
               computer affects both sides. Each dot is one run.
             </p>
             <Legend />
-            {outcomes.map((outcome) => (
-              <IndexCard key={outcome.suggestion.name} outcome={outcome} longest={longestRun(outcomes)} clockStepMs={state.clockStepMs} />
+            {outcomes.map((outcome, i) => (
+              <Fragment key={outcome.suggestion.name}>
+                {i === state.variationsFrom && (
+                  <p className="soft">Then two variations of the index that worked best, one smaller and one larger where possible:</p>
+                )}
+                <IndexCard outcome={outcome} longest={longestRun(outcomes)} clockStepMs={state.clockStepMs} />
+              </Fragment>
             ))}
           </section>
         )}

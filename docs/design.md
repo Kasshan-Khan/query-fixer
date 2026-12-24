@@ -19,8 +19,12 @@ It runs in a Web Worker, a separate thread, for two reasons. The page stays usab
 stuck query can be stopped by ending the worker: PostgreSQL has no other thread here that could cancel it.
 Each search starts a new worker with an empty database, so nothing is left over from the last one.
 
-This was tested before anything else was built, on 200,000 rows: loading took 1.7 s, creating an index
-0.3 s, and `EXPLAIN (ANALYZE, BUFFERS)` gave complete plans.
+"Nothing is sent anywhere" is not only a promise. The site's Content-Security-Policy allows connections to the
+site itself and nothing else, so the browser would block a leak even if there were a bug. The browser tests
+run with the same policy and check it.
+
+Whether PostgreSQL is fast enough in a browser was tested before anything else was built, on 200,000 rows:
+loading took 1.7 s, creating an index 0.3 s, and `EXPLAIN (ANALYZE, BUFFERS)` gave complete plans.
 
 ## PostgreSQL does the parsing
 
@@ -47,8 +51,9 @@ broke a rule, PostgreSQL would refuse the data.
 - **Values from the query.** If the query asks for `country = 'BR'`, some rows need that country or there is
   nothing to find. The query is planned once on the empty tables, only to read which values it looks for.
 
-The last point is an assumption about someone's data, so the page shows how many rows each condition
-matches.
+How many rows get such a value depends on the column: 3% for one with few values, like a status or country,
+and 0.2% for one with many, like a name or a customer. That is an assumption about someone's data, so the page
+shows how many rows each condition matches.
 
 ## Choosing which indexes to try
 
@@ -63,7 +68,23 @@ Join columns are tried in front of the `=` columns, because a join can look up o
 versions are tried as well, since they are smaller and sometimes just as good. Indexes that already exist are
 skipped. The slowest table comes first, and at most six are tried.
 
+Some queries need every row, such as an average for each status. Then no filter can be sped up, but an index
+with only the needed columns may be smaller to read than the table. One is tried, with the `GROUP BY` columns
+first. It helps when the table has long rows, and in the built-in example it does not.
+
 These are only suggestions. The measurement decides.
+
+### Two variations of the winner
+
+Once the best columns are known, two more versions of that index are tried:
+
+- **Partial**, such as `(created_at) WHERE status = 'refunded'`. It leaves out every row the query never needs,
+  so it is smaller, and inserting other orders does not touch it. Other queries can rarely use it. It is only
+  tried for columns with at most 20 different values, because nobody wants an index for a single customer.
+- **Covering**, such as `(status, created_at) INCLUDE (id, total)`. It holds every column the query needs, so
+  PostgreSQL can answer without reading the table. It is larger. It is skipped above four extra columns.
+
+They come second to keep the number of trials small: trying every version of every index would take minutes.
 
 See [uses.ts](../src/engine/uses.ts) and [suggest.ts](../src/engine/suggest.ts).
 
@@ -84,6 +105,10 @@ from a separate run, and the page says that those times are only for comparing s
 **Is the difference real?** An index counts as faster if the median drops by at least 10% and it wins so many
 rounds that luck is unlikely. If it made no difference, each round would be a coin toss. Winning 12 of 15
 tosses happens 1.8% of the time, and the limit is 5%. This is called a sign test.
+
+**Which one wins?** The one that saves the most time, compared with the runs it alternated with. But if a
+smaller index saves at least 95% as much, the smaller one is recommended: every index costs space and slows
+down inserts, and nobody notices the last fraction of a millisecond.
 
 **The clock has limits.** Browsers round their clocks on purpose. The step size is measured, no time is shown
 more precisely than that, and anything shorter is "under 0.1 ms".
@@ -106,5 +131,5 @@ The generator's tests load a schema full of awkward cases into a real PostgreSQL
 tables that refer to themselves, one-to-one links and names with spaces. It found that `CHECK (price > 0)`
 was being rounded down to 0.
 
-The browser test found that pressing Stop started a new search. React had turned the Stop button into the
-submit button before the browser finished handling the click.
+The browser tests run the built site from start to finish. They found that pressing Stop started a new search.
+React had turned the Stop button into the submit button before the browser finished handling the click.

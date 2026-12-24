@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withoutDumpExtras } from "../../src/engine/run";
+import { withoutDumpExtras, withoutEnding } from "../../src/engine/run";
 import { events, only } from "./support";
 
 describe("pasted schemas and queries", () => {
@@ -32,4 +32,22 @@ GRANT SELECT ON TABLE public.users TO reader;`;
     expect(index!.sql).toBe("CREATE INDEX users_email_idx ON users ((lower((email)::text)));");
     expect(only(list, "trial")[0]!.trial).toMatchObject({ used: true, results: "identical" });
   });
+
+  it("loads the extensions a schema asks for, and skips columns it cannot fill", async () => {
+    const list = await events({
+      schema: `CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA public;
+        CREATE EXTENSION citext;
+        CREATE TABLE users (id uuid PRIMARY KEY DEFAULT uuid_generate_v4(), email citext NOT NULL UNIQUE, home point);`,
+      query: "SELECT id FROM users WHERE home IS NULL AND email = 'Maya@Example.com'",
+    });
+    expect(only(list, "data")[0]!.tables[0]!.rows).toBe(20_000);
+    expect(only(list, "plan")[0]!.resultRows).toBe(1);
+  });
+});
+
+it("removes a semicolon and the comment after it", () => {
+  expect(withoutEnding("SELECT 1; -- done\n")).toBe("SELECT 1");
+  expect(withoutEnding("SELECT 1 ;;\n")).toBe("SELECT 1 ");
+  expect(withoutEnding("SELECT '; --' AS a")).toBe("SELECT '; --' AS a");
+  expect(withoutEnding("SELECT 1; SELECT 2")).toBe("SELECT 1; SELECT 2");
 });

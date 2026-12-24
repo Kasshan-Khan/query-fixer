@@ -1,5 +1,5 @@
 import type { Column, Table } from "./catalog";
-import { parseConditions, parseOperand, quoteName, type Condition, type Operand } from "./conditions";
+import { columnsIn, parseConditions, parseOperand, quoteName, type Condition, type Operand } from "./conditions";
 import { allNodes, type PlanNode } from "./plan";
 import type { Hint } from "./values";
 
@@ -23,6 +23,10 @@ export interface TableUse {
   sort: Part[];
   /** Conditions on this table alone. */
   filters: Condition[];
+  /** Every column the query needs from this table. */
+  needed: Set<string>;
+  /** The columns it groups by. */
+  group: Set<string>;
 }
 
 const RANGE = new Set(["<", "<=", ">", ">="]);
@@ -35,7 +39,7 @@ export function readUses(root: PlanNode, tables: Table[]): TableUse[] {
     const table = tables.find(({ name, schema }) => name === node.table && schema === node.schema);
     if (!table || !node.alias) continue;
     uses.set(node.alias, {
-      table, alias: node.alias, ms: node.ownMs ?? 0, equal: [], join: [], range: [], sort: [], filters: [],
+      table, alias: node.alias, ms: node.ownMs ?? 0, equal: [], join: [], range: [], sort: [], filters: [], needed: new Set(), group: new Set(),
     });
   }
 
@@ -57,6 +61,17 @@ export function readUses(root: PlanNode, tables: Table[]): TableUse[] {
   for (const node of nodes) {
     for (const { text } of node.conditions) {
       for (const condition of parseConditions(text)) addCondition(condition);
+    }
+    const reads = node.table !== undefined && node !== root;
+    const texts = [...node.conditions.map(({ text }) => text), ...(node.sortKey ?? []), ...(node.groupKey ?? []), ...(reads ? [] : node.output)];
+    for (const { alias, column } of texts.flatMap(columnsIn)) {
+      // PostgreSQL leaves out the prefix when there is only one table.
+      const use = alias === undefined && uses.size === 1 ? [...uses.values()][0] : uses.get(alias ?? "");
+      if (use?.table.columns.some(({ name }) => name === column)) use.needed.add(column);
+    }
+    for (const key of node.groupKey ?? []) {
+      const found = partOf(parseOperand(key));
+      if (found && !found.part.sql.startsWith("(")) found.use.group.add(found.part.column);
     }
     // A sort above a GROUP BY works on the groups, so an index cannot replace it.
     if (node.sortKey && !allNodes(node).some(({ type }) => type.includes("Aggregate"))) addSort(node.sortKey);
